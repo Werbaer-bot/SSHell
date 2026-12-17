@@ -1,0 +1,139 @@
+@page "/"
+@implements IAsyncDisposable
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+
+@using Microsoft.AspNetCore.SignalR.Client
+@using SSHell.Shared
+@using SSHell.UI.Data
+@inject NavigationManager NavigationManager
+@inject IJSRuntime js
+@inject AppDbContext db
+
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-6">
+
+    <MudText Typo="Typo.h4" GutterBottom="true">Live Attack Dashboard</MudText>
+
+    @if (!IsConnected)
+    {
+        <MudAlert Severity="Severity.Warning">Connecting to attack stream...</MudAlert>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Success">Connected! Listening for attacks...</MudAlert>
+
+        <MudGrid Class="mt-4" Spacing="3">
+
+            <!-- 📍 Map -->
+            <MudItem xs="12" md="8">
+                <MudPaper Class="p-3">
+                    <MudText Typo="Typo.h6">Global Attack Map</MudText>
+                    <div id="chartdiv" style="width: 100%; height: 500px;"></div>
+                </MudPaper>
+            </MudItem>
+
+            <!-- 📊 Top Attack Stats -->
+            <MudItem xs="12" md="4">
+                <MudPaper Class="p-3">
+                    <MudText Typo="Typo.h6">Top Attacking Countries</MudText>
+                    <MudList T="AttackSession" Dense="true">
+                        @foreach (var group in Attacks
+                            .GroupBy(a => a.Country)
+                            .OrderByDescending(g => g.Count())
+                            .Take(5))
+                        {
+                            <MudListItem>
+                                @group.Key - @group.Count() attacks
+                            </MudListItem>
+                        }
+                    </MudList>
+                </MudPaper>
+
+                <MudPaper Class="p-3 mt-4">
+                    <MudText Typo="Typo.h6">Total Attacks</MudText>
+                    <MudText Typo="Typo.h4" Color="Color.Primary">@Attacks.Count</MudText>
+                </MudPaper>
+
+                <MudPaper Class="p-3 mt-4">
+                    <MudText Typo="Typo.h6">Total Time Wasted</MudText>
+                    <MudText Typo="Typo.h4" Color="Color.Primary">@(Attacks.Aggregate(TimeSpan.Zero, (sum, attack) => sum + attack.Duration))</MudText>
+                </MudPaper>
+            </MudItem>
+
+            <!-- 🧾 Table of Attacks -->
+            <MudItem xs="12">
+                <MudPaper Class="p-3">
+                    <MudText Typo="Typo.h6">Recent Attacks</MudText>
+                    <MudTable Items="@Attacks.OrderByDescending(a => a.Timestamp).Take(20)" Dense="true" Hover="true">
+                        <HeaderContent>
+                            <MudTh>IP</MudTh>
+                            <MudTh>Country Code</MudTh>
+                            <MudTh>Country</MudTh>
+                            <MudTh>Region</MudTh>
+                            <MudTh>City</MudTh>
+                            <MudTh>Lat</MudTh>
+                            <MudTh>Lon</MudTh>
+                            <MudTh>Duration</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="IP">@context.Ip</MudTd>
+                            <MudTd DataLabel="Country">@context.CountryCode</MudTd>
+                            <MudTd DataLabel="Country">@context.Country</MudTd>
+                            <MudTd DataLabel="Region">@context.Region</MudTd>
+                            <MudTd DataLabel="City">@context.City</MudTd>
+                            <MudTd DataLabel="Lat">@context.Lat</MudTd>
+                            <MudTd DataLabel="Lon">@context.Lon</MudTd>
+                            <MudTd DataLabel="Duration">@context.Duration</MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                </MudPaper>
+            </MudItem>
+
+        </MudGrid>
+    }
+</MudContainer>
+
+
+@code {
+    HubConnection? hubConnection;
+    List<AttackSession> Attacks = new();
+    public bool IsConnected => hubConnection?.State == HubConnectionState.Connected;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Attacks = await db.AttackSessions.AsNoTracking().ToListAsync();
+
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(NavigationManager.ToAbsoluteUri("/attackhub"))
+            .WithAutomaticReconnect()
+            .Build();
+
+        hubConnection.On<AttackSession>("ReceiveAttack", attack => InvokeAsync(() =>
+        {
+            Attacks.Add(attack);
+            refreshMap = true;
+            StateHasChanged();
+        }));
+
+        await hubConnection.StartAsync();
+    }
+
+    private bool refreshMap = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (refreshMap && IsConnected)
+        {
+            refreshMap = false;
+            var points = Attacks.Where(a => a.CountryCode.Length == 2 && a.CountryCode != "-")
+                .Select(a => new { a.CountryCode, a.Lat, a.Lon, a.City }).Distinct();
+            await js.InvokeVoidAsync("drawMapChart", System.Text.Json.JsonSerializer.Serialize(points));
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection != null)
+            await hubConnection.DisposeAsync();
+    }
+}

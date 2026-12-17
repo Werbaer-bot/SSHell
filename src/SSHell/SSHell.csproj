@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
+    <ProjectReference Include="..\SSHell.Shared\SSHell.Shared.csproj" />
+    <InternalsVisibleTo Include="SSHell.Tests" />
+  </ItemGroup>
+</Project>

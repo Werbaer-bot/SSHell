@@ -1,0 +1,6 @@
+**
+!Directory.Build.props
+!src/SSHell/*.cs
+!src/SSHell/*.csproj
+!src/SSHell.Shared/*.cs
+!src/SSHell.Shared/*.csproj
